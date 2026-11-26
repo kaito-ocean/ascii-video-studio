@@ -1,0 +1,10 @@
+build/
+*.o
+*.d
+.DS_Store
+samples/
+*.mp4
+*.mov
+*.mkv
+*.gif
+!assets/**
