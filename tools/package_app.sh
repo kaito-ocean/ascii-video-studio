@@ -32,16 +32,18 @@ mkdir -p "$CONTENTS/Resources/assets"
 cp -R assets/fonts "$CONTENTS/Resources/assets/fonts"
 
 echo "==> Icon"
-"$BUILD/make_icon" "$BUILD/icon_1024.png" assets/fonts/JetBrainsMono-Regular.ttf >/dev/null
-ICONSET="$BUILD/AppIcon.iconset"
-if [ -d "$ICONSET" ]; then rm -rf "$ICONSET"; fi
+# Generated in a temporary folder that is removed afterwards.
+ICON_TMP=$(mktemp -d)
+"$BUILD/make_icon" "$ICON_TMP/icon_1024.png" assets/fonts/JetBrainsMono-Regular.ttf >/dev/null
+ICONSET="$ICON_TMP/AppIcon.iconset"
 mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do
-    sips -z $s $s "$BUILD/icon_1024.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+    sips -z $s $s "$ICON_TMP/icon_1024.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
     d=$((s * 2))
-    sips -z $d $d "$BUILD/icon_1024.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+    sips -z $d $d "$ICON_TMP/icon_1024.png" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$CONTENTS/Resources/AppIcon.icns"
+rm -rf "$ICON_TMP"
 
 echo "==> Info.plist"
 MIN_OS=$(otool -l "$BUILD/$EXE" | awk '/minos/ {print $2; exit}')

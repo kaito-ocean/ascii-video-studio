@@ -1,10 +1,8 @@
+# Build output (make)
 build/
-*.o
-*.d
-.DS_Store
+
+# Generated test media (make samples)
 samples/
-*.mp4
-*.mov
-*.mkv
-*.gif
-!assets/**
+
+# macOS
+.DS_Store
