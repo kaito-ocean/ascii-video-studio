@@ -1,112 +1,92 @@
 # ASCII Video Studio
 
-A macOS desktop app, written in C, that turns videos, images and live camera
-input into animated ASCII art and exports the result as MP4, GIF, text frames
-or a terminal-playable script.
+A native macOS app that turns videos, images and live camera input into
+animated ASCII art, and exports it as MP4, GIF, text frames or a
+terminal-playable script.
 
-Built with **raylib** (window, graphics), **raygui** (controls) and **FFmpeg**
-(decoding and encoding).
+- **Interface:** Swift + SwiftUI (native toolbar, inspector, menus, panels, light/dark mode)
+- **Engine:** C (conversion, FFmpeg decoding/encoding, CoreText glyph rendering). Swift calls the C functions directly.
 
 ## Features
 
-- Open MP4, MOV, MKV, WebM, GIF, PNG, JPEG, HEIC… (anything FFmpeg reads) with the Open button or by drag-and-drop. The webcam works too.
-- Live preview synchronised to the source FPS: play/pause/stop, previous/next frame, timeline seeking, loop
-- ASCII settings: columns, rows, lock aspect, character set (UTF-8), presets (Classic, Detailed, Blocks `█▓▒░`, Binary, Minimal), brightness, contrast, gamma, invert
-- Effects: color ASCII, Floyd–Steinberg dithering, edge detection with `/ \ | -` characters, sharpen, posterize
-- Look: 3 bundled monospace fonts, or load your own .ttf/.otf. Font size, text and background colors, color schemes.
-- Export, on a background thread with progress, time left and cancel:
-  - **MP4** (H.264 via Apple VideoToolbox or x264). Keeps the source FPS, duration and audio. Audio is copied as-is when the format allows, otherwise converted to AAC. Output size: font-based, 720p, 1080p, 1440p or 4K.
-  - **GIF**, with max FPS and max width settings
-  - **TXT frames** (one UTF-8 file per frame)
-  - **Terminal script** (`sh file.sh` plays the animation, in color if enabled)
-- Settings are remembered between launches (`~/Library/Application Support/ASCII Video Studio/settings.ini`)
+- Open videos and images (MP4, MOV, MKV, WebM, GIF, PNG, JPEG, HEIC… anything FFmpeg reads) with ⌘O, by dragging onto the window, or with Finder's *Open With*. The camera works too.
+- Live preview at the source frame rate: play/pause, frame stepping, timeline scrubbing, loop
+- **ASCII:** presets (Classic, Detailed, Blocks `█▓▒░`, Binary, Minimal) or your own UTF-8 character set, columns/rows, lock aspect ratio, brightness, contrast, gamma, invert
+- **Effects:** color ASCII, Floyd–Steinberg dithering, edge detection with `/ \ | –` characters, sharpen, posterize
+- **Style:** any installed monospaced font (SF Mono, Menlo…), 3 bundled fonts, or a .ttf/.otf you add. Font size, text and background color, color schemes.
+- **Export** on a background thread with a progress sheet, time left, cancel and *Show in Finder*:
+  - MP4 (H.264 via VideoToolbox or x264, up to 4K, original audio kept, or converted to AAC when needed)
+  - GIF (frame-rate and width limits)
+  - Text frames (one UTF-8 file per frame)
+  - Terminal script (`sh file.sh`)
+- **Copy Frame as Text** (⇧⌘C). Settings are remembered between launches.
 
-Keyboard: Space play/pause · Left/Right step · Home stop · Cmd+O open · Cmd+E export
+Keyboard: Space play/pause · ←/→ previous/next frame · Home stop · ⌘O open · ⌘E export · ⌘L loop · ⌥⌘I inspector
 
-## Requirements (for building)
+## Build
 
-- macOS with Xcode or the Command Line Tools (clang)
-- Homebrew packages: `raylib`, `ffmpeg`, `pkgconf`
-- Included in the project: raygui 5.0 (`vendor/raygui/raygui.h`) and the fonts in `assets/fonts/` (SIL Open Font License; license files next to each font)
-
-## Build, test, run
+Requirements: macOS 27 with Xcode (or the Command Line Tools, which include Swift), plus Homebrew packages `ffmpeg` and `pkgconf`.
 
 ```bash
-make            # build build/ascii-video-studio
-make run        # build and launch
-make samples    # generate test media in samples/ (needed by make test)
-make test       # unit tests: engine, decoder, renderer, export
-make tools      # terminal tools: build/img2ascii, build/vid2ascii
-make app        # build "build/ASCII Video Studio.app" (self-contained)
-make dmg        # build build/ASCII-Video-Studio.dmg for sharing
-make clean
+make samples   # test media in samples/ (needed by make test)
+make test      # C engine tests: conversion, decoding, rendering, export
+make app       # build/ASCII Video Studio.app (self-contained)
+make run       # build the app and open it
+make dmg       # build/ASCII-Video-Studio.dmg
+make tools     # build/vid2ascii (terminal player)
 ```
 
-Terminal tools:
+Terminal player:
 
 ```bash
-./build/vid2ascii samples/mandelbrot.mov -w 100 -i -p -C   # play in color in the terminal
-./build/vid2ascii --camera -w 100 -i -p                    # webcam in the terminal
-./build/img2ascii samples/owl.png -w 80 -i
+./build/vid2ascii samples/mandelbrot.mov -w 100 -i -p -C
 ```
 
-Self-test (opens the window for about 2 seconds and saves a screenshot of each tab):
+Self-test: opens a file, saves a screenshot of each inspector tab, optionally exports, then quits.
 
 ```bash
-./build/ascii-video-studio --selftest samples/test_5s.mp4 build/shots/gui
+ASCII_STUDIO_SELFTEST=samples/test_5s.mp4 ASCII_STUDIO_SHOTS=build/shots/test ASCII_STUDIO_EXPORT="$PWD/build/test.mp4" ./build/ascii-video-studio
 ```
 
-## Architecture
+## Project layout
 
 ```
-            ┌──────────── app.c (state, playback clock, change detection) ────────────┐
-            │                                                                          │
- file/cam → video.c ──gray/RGB frame──► ascii.c ──AsciiFrame──► render.c ──RGB──► preview texture
-            (FFmpeg decode, seek)       (pure C engine)          (CPU glyph atlas)
-                                                                    │
- ui.c (raygui panels) edits App fields      export.c (own thread: own decoder, same engine + renderer)
- dialog.c (macOS open/save via osascript)   → H.264 / GIF encoders, audio copy or AAC, TXT, .sh
- prefs.c (settings file)  utils.c (paths, time formatting)
+app/                SwiftUI interface
+  AsciiStudioApp.swift   app entry, menus, keyboard shortcuts, self-test
+  ContentView.swift      window: preview, toolbar, transport bar, drag & drop
+  InspectorView.swift    ASCII / Effects / Style / Export tabs
+  ExportSheet.swift      export progress and result
+  Studio.swift           app state; calls the engine and the C export job
+  Engine.swift           runs session.c on a background queue, playback timing
+  Settings.swift         saved settings, fonts, conversion to C structs
+  Bridging.h             C headers visible to Swift
+src/                C engine
+  ascii.c    pixels → characters (tone, edges, dithering, color…)
+  video.c    FFmpeg decoding, seeking, camera
+  render.c   CoreText glyph atlas, CPU rendering (preview = export)
+  export.c   MP4/GIF/TXT/terminal export on a background thread
+  session.c  preview engine used by the app
+tests/              C tests
+tools/              vid2ascii, icon generator, sample/package/DMG scripts
+assets/fonts/       bundled fonts (SIL Open Font License, licenses included)
 ```
 
-| Module | Depends on | Purpose |
-|---|---|---|
-| `ascii.c` | C library only | Cell averaging, tone curve, sharpen, invert, edges, posterize, dithering, UTF-8 |
-| `video.c` | FFmpeg | Open files/camera, decode, convert to GRAY8/RGB24, frame-accurate seeking |
-| `render.c` | raylib (font loading only) | Glyph masks; draws frames into RGB or coverage buffers without the GPU |
-| `export.c` | FFmpeg, pthreads | MP4/GIF/TXT/terminal export on a background thread |
-| `app.c` | all of the above | Owns state; redoes only the work that changed (decode → convert → render → upload) |
-| `ui.c` | raygui | Draws the interface, writes user changes into `App` |
-| `dialog.c`, `prefs.c`, `utils.c` | POSIX | File dialogs, saved settings, helpers |
+## Distribution
 
-Because rendering runs on the CPU, the preview and the export use the same
-code, so the exported video looks exactly like the preview.
+`make app` copies FFmpeg and its dependencies (19 libraries) into the bundle and
+signs everything ad hoc. That's enough to run it on your Mac, or on another
+Mac after right-click → Open. To share it without Gatekeeper warnings, sign it
+with a Developer ID certificate (hardened runtime), notarize it
+(`xcrun notarytool submit … --wait`) and staple it (`xcrun stapler staple`).
 
-## Packaging and distribution
-
-`make app` creates a bundle that runs without Homebrew. It copies raylib, FFmpeg
-and their dependencies (20 libraries) into `Contents/Frameworks`, rewrites their
-load paths to `@rpath`, and signs everything **ad hoc**. That is enough to run it
-on your own Mac, or on another Mac after right-click → Open.
-
-To share it widely without Gatekeeper warnings you need:
-
-1. An Apple Developer Program membership and a *Developer ID Application* certificate
-2. Signing with the hardened runtime:
-   `codesign --force --options runtime --timestamp --sign "Developer ID Application: NAME" <each dylib>`, then the app
-3. Notarization: `xcrun notarytool submit build/ASCII-Video-Studio.dmg --keychain-profile PROFILE --wait`
-4. Stapling: `xcrun stapler staple build/ASCII-Video-Studio.dmg`
-
-**Licensing note:** Homebrew's FFmpeg is built with GPL components (x264, x265).
-If you distribute this bundle, the whole application falls under the GPL. To
-avoid that, build FFmpeg yourself without `--enable-gpl` and use the
-VideoToolbox encoder (the default in the app). If you plan to share this beyond
-personal use, check with your school's IT or administration team about their
-software policies.
+**Licensing:** Homebrew's FFmpeg includes GPL components (x264, x265), so a
+distributed bundle falls under the GPL. To avoid that, build FFmpeg without
+`--enable-gpl` and use the VideoToolbox encoder (the default). Before sharing
+the app at school, check with your IT/administration team.
 
 ## Known limitations
 
-- The webcam has to be tested on a Mac with a camera. The first use asks for camera permission (from Terminal when run with `make run`, or from the app itself when bundled).
-- Color GIFs use a fixed 252-color palette, so smooth gradients can show banding.
-- Custom fonts without some characters show `?` for them. Block characters (`█▓▒░▀▄…`) are always drawn by the app itself.
-- The bundle is Apple Silicon only (Homebrew provides arm64 libraries).
+- Requires macOS 27 or later and Apple Silicon (the Homebrew FFmpeg libraries are built for both).
+- The camera needs permission the first time. It hasn't been tested on this Mac yet.
+- Color GIFs use a fixed palette, so smooth gradients can show banding.
+- To open a file from the terminal, use `open -a "build/ASCII Video Studio.app" file.mp4`. Passing the path straight to the executable stops the window from appearing (an AppKit document-launch behaviour).

@@ -235,7 +235,12 @@ final class Studio {
         if panel.runModal() == .OK, let url = panel.url { startExport(to: url, source: source) }
     }
 
-    private func startExport(to url: URL, source: SourceInfo) {
+    func startExport(to chosenURL: URL, source: SourceInfo) {
+        // The file extension always matches the format.
+        let ext = ["mp4", "gif", "", "sh"][settings.exportKind.rawValue]
+        var url = chosenURL
+        if !ext.isEmpty && url.pathExtension.lowercased() != ext { url.appendPathExtension(ext) }
+
         if exportJob == nil { exportJob = export_job_create() }
         guard let job = exportJob else { return }
 
@@ -259,9 +264,12 @@ final class Studio {
             return
         }
         export = ExportState(isRunning: true, isPresented: true, outputURL: url, startedAt: Date())
-        exportTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+        // .common modes: keeps polling while a sheet is shown or a control is dragged.
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollExport() }
         }
+        RunLoop.main.add(timer, forMode: .common)
+        exportTimer = timer
     }
 
     private func pollExport() {

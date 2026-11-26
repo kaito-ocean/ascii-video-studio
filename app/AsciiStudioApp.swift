@@ -87,11 +87,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { resignTextFocus() }
 
-        let args = CommandLine.arguments
-        if args.count == 4 && args[1] == "--selftest" {
-            runSelfTest(file: args[2], prefix: args[3])
-        } else if args.count > 1, !args[1].hasPrefix("-") {
-            studio.open(url: URL(fileURLWithPath: args[1]))
+        // Self-test via environment variables: file paths passed as arguments
+        // would make AppKit treat the launch as a document open (no window).
+        //   ASCII_STUDIO_SELFTEST=<video> ASCII_STUDIO_SHOTS=<prefix> ascii-video-studio
+        let env = ProcessInfo.processInfo.environment
+        if let file = env["ASCII_STUDIO_SELFTEST"], let prefix = env["ASCII_STUDIO_SHOTS"] {
+            setvbuf(stdout, nil, _IOLBF, 0)   // print each line immediately
+            runSelfTest(file: file, prefix: prefix)
         }
     }
 
@@ -122,11 +124,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runSelfTest(file: String, prefix: String) {
         studio.settings.color = true
         studio.open(url: URL(fileURLWithPath: file))
-        for t in [0.2, 0.6, 1.2] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + t) {
-                print("selftest debug t=\(t): windows=\(NSApp.windows.map { "\(type(of: $0)) visible=\($0.isVisible)" }) active=\(NSApp.isActive)")
-            }
-        }
         let tabs = InspectorTab.allCases
         for (i, tab) in tabs.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(i)) {
@@ -136,11 +133,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.snapshot(to: "\(prefix)_\(tab.rawValue.lowercased()).png")
             }
         }
+        // Optional: export through the same code path as the Export button.
+        let exportPath = ProcessInfo.processInfo.environment["ASCII_STUDIO_EXPORT"]
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.6 + Double(tabs.count)) {
-            let ok = self.studio.preview != nil
-            print("selftest: \(ok ? "ok" : "FAILED (no frame rendered)")")
-            NSApp.terminate(nil)
+            if let exportPath, let source = self.studio.source {
+                self.studio.startExport(to: URL(fileURLWithPath: exportPath), source: source)
+            }
+            self.finishSelfTest()
         }
+    }
+
+    private func finishSelfTest() {
+        if studio.export.isRunning {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { self.finishSelfTest() }
+            return
+        }
+        var ok = studio.preview != nil
+        if studio.export.outputURL != nil {
+            print("selftest export: \(studio.export.resultMessage)")
+            ok = ok && studio.export.succeeded
+        }
+        print("selftest: \(ok ? "ok" : "FAILED")")
+        NSApp.terminate(nil)
     }
 
     private func snapshot(to path: String) {
